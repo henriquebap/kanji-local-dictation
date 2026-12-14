@@ -129,6 +129,21 @@ struct Transcricao: Codable, Identifiable, Sendable {
         base.deletingLastPathComponent().appending(path: "\(base.lastPathComponent) notas.md")
     }
 
+    /// Uma sessão nova do Claude Code no app do Claude, com o pedido preenchido e não enviado: a pessoa revisa e
+    /// manda (`claude://code/new?q=`, support.claude.com/en/articles/14729294). Só o nome do arquivo vai no link: o
+    /// Claude lê o texto pelo `kanji-mcp`, então a transcrição não passa por URL e um vídeo de horas não estoura o
+    /// limite de ~14 mil caracteres do `q`. O título do vídeo fica de fora: vem do site e seria texto de terceiros
+    /// dentro do pedido (pelo MCP ele chega como dado).
+    static func conversaNoClaude(nome: String) -> URL? {
+        let pedido = "Use o servidor MCP kanji: leia a transcrição \"\(nome)\" com ler_transcricao. Depois me dê um "
+            + "resumo curto e os tópicos principais com os tempos [HH:MM:SS], para eu escolher o que aprofundar. No fim, "
+            + "ofereça salvar as conclusões com anotar."
+        // O URLComponents deixa "&" e "+" sem codificar no valor: um nome com "&" cortaria o `q`.
+        var permitidos = CharacterSet.urlQueryAllowed
+        permitidos.remove(charactersIn: "&=+?#")
+        return pedido.addingPercentEncoding(withAllowedCharacters: permitidos).flatMap { URL(string: "claude://code/new?q=" + $0) }
+    }
+
     /// Se `atual` continua a fala de quem disse `anterior` ou começa um parágrafo novo no arquivo.
     /// - desde: início do parágrafo em andamento, para um monólogo não virar um bloco de minutos.
     /// Medido com `say`: dentro de uma fala os trechos ficam a ~0,8 s um do outro; entre falas, a 4 s.

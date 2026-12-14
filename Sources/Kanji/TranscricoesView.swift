@@ -134,12 +134,19 @@ struct DetalheDaTranscricao: View {
             }
             .help("Feedback de entrevista: pontos fortes e o que melhorar nas suas respostas (as do Você)")
             .disabled(resumindo)
+            Button("Claude", systemImage: "bubble.left.and.text.bubble.right") { arquivo.abrirNoClaude(transcricao) }
+                .help("Conversar sobre esta transcrição numa sessão nova do Claude Code (o pedido vem preenchido, você manda)")
+            // Só o ícone, como o Finder: com o botão do Claude, os rótulos voltavam a não caber.
             Button("Copiar", systemImage: "doc.on.doc") { Area.copiar(transcricao.markdown(), historico: historico) }
+                .labelStyle(.iconOnly)
+                .help("Copiar")
             Menu("Renomear", systemImage: "person.text.rectangle") {
                 ForEach(transcricao.locutores, id: \.self) { quem in
                     Button(quem) { (renomeacao.antigo, renomeacao.novo) = (quem, quem) }
                 }
             }
+            .labelStyle(.iconOnly)  // o menu era o mais largo da barra; com o botão do Claude, Resumir e Feedback saíam cortados
+            .help("Renomear")
             .fixedSize()
             .disabled(andamento)
             // Só o ícone: com o botão do feedback, os rótulos não cabiam e todos saíam cortados ("Resumi…").

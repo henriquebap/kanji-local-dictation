@@ -38,6 +38,11 @@ import Foundation
     conferir("progresso do yt-dlp", Link.fracao("kanji-progresso 1024 4096 NA").map { String($0) } ?? "nil", "0.25")
     conferir("progresso pela estimativa", Link.fracao("kanji-progresso 50 NA 200").map { String($0) } ?? "nil", "0.25")
     conferir("progresso sem total", Link.fracao("kanji-progresso 50 NA NA").map { String($0) } ?? "nil", "nil")
+    let conversa = Transcricao.conversaNoClaude(nome: "Harness & Loop + RAG?")
+    conferir("conversa no Claude Code", conversa.map { "\($0.scheme ?? "")://\($0.host() ?? "")\($0.path())" } ?? "nil", "claude://code/new")
+    conferir("nome com & e + inteiro no pedido",
+             conversa.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first?.value }
+                .map { $0.contains("\"Harness & Loop + RAG?\"") ? "ok" : $0 } ?? "nil", "ok")
     conferir("vídeo em pt-BR", Link.reconhecedor("pt-BR") ?? "nil", "pt_BR")
     conferir("vídeo em inglês", Link.reconhecedor("en-US") ?? "nil", "en_US")
     conferir("idioma sem reconhecedor fica com os Ajustes", Link.reconhecedor("ja") ?? "nil", "nil")
