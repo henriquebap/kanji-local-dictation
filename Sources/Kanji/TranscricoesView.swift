@@ -7,7 +7,7 @@ struct LinhaDaTranscricao: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(transcricao.inicio.formatted(date: .abbreviated, time: .shortened))
-            Text(transcricao.turnos().first?.texto ?? "")
+            Text(transcricao.video ?? transcricao.turnos().first?.texto ?? "")
                 .lineLimit(2)
                 .foregroundStyle(.secondary)
             HStack(spacing: 4) {
@@ -49,7 +49,7 @@ struct DetalheDaTranscricao: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(transcricao.data).font(.title2.weight(.semibold))
+                    Text(transcricao.video ?? transcricao.data).font(.title2.weight(.semibold))
                     Text("\(LinhaDaTranscricao.duracao(transcricao.duracao)) · \(transcricao.locutores.joined(separator: ", "))")
                         .foregroundStyle(.secondary)
                     if andamento { Label("Gravando: renomear e apagar ficam para depois de parar", systemImage: "record.circle") }

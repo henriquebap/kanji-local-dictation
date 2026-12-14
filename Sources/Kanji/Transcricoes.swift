@@ -84,7 +84,7 @@ final class Transcricoes {
     func apagar(_ t: Transcricao) {
         guard !emAndamento(t), resumindo[t.id] == nil, let base = bases[t.id] else { return }
         let arquivos = [base.appendingPathExtension("json"), base.appendingPathExtension("md")]
-            + Analise.allCases.map { Transcricao.resumo(de: base, $0) }
+            + Analise.allCases.map { Transcricao.resumo(de: base, $0) } + [Transcricao.notas(de: base)]
         for url in arquivos where FileManager.default.fileExists(atPath: url.path) {
             do {
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)

@@ -26,9 +26,20 @@ install: app
 	cp -R "$(APP)" /Applications/
 	open /Applications/Kanji.app
 
+# Servidor MCP para o Claude Code ler as transcrições (Sources/KanjiMCP). Fora do .app: instalar não reinicia o
+# Kanji, então dá para instalar no meio de uma gravação. Registro: README, "Transcripts in Claude Code".
+MCP_DESTINO := $(HOME)/Library/Application Support/Kanji/kanji-mcp
+
+build/kanji-mcp: Sources/KanjiMCP/main.swift Sources/Kanji/Transcricao.swift
+	mkdir -p build
+	swiftc -O -swift-version 6 -target arm64-apple-macosx27.0 $^ -o $@
+
+mcp: build/kanji-mcp
+	install -m 755 build/kanji-mcp "$(MCP_DESTINO)"
+
 teste:
 	mkdir -p build
-	swiftc -parse-as-library -swift-version 6 -target arm64-apple-macosx27.0 Tests/*.swift Sources/Kanji/Correcao.swift Sources/Kanji/Revisao.swift Sources/Kanji/Fusao.swift Sources/Kanji/Historico.swift Sources/Kanji/Aprendizado.swift Sources/Kanji/Transcricao.swift Sources/Kanji/Locutores.swift Sources/Kanji/Notas.swift Sources/Kanji/Pergunta.swift Sources/Kanji/PerguntaNoModelo.swift Sources/Kanji/Streaming.swift -o build/teste
+	swiftc -parse-as-library -swift-version 6 -target arm64-apple-macosx27.0 Tests/*.swift Sources/Kanji/Correcao.swift Sources/Kanji/Revisao.swift Sources/Kanji/Fusao.swift Sources/Kanji/Historico.swift Sources/Kanji/Aprendizado.swift Sources/Kanji/Transcricao.swift Sources/Kanji/Locutores.swift Sources/Kanji/Notas.swift Sources/Kanji/Pergunta.swift Sources/Kanji/PerguntaNoModelo.swift Sources/Kanji/Streaming.swift Sources/Kanji/Link.swift -o build/teste
 	./build/teste
 
 # Release para distribuir fora da App Store: Developer ID + Hardened Runtime + notarização (docs/DISTRIBUTION.md).
@@ -54,4 +65,4 @@ zip: $(APP)
 clean:
 	rm -rf build
 
-.PHONY: app run install teste zip dist clean
+.PHONY: app run install mcp teste zip dist clean

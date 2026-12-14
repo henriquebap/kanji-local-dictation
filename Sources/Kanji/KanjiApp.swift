@@ -26,6 +26,7 @@ struct KanjiApp: App {
             CommandMenu("Ditado") {
                 Button("Começar ou parar ditado") { Kanji.shared.ditado.alternar() }
                 Button("Transcrever ou parar o áudio do Mac") { Kanji.shared.sessao.alternar() }
+                Button("Transcrever um link…") { Kanji.shared.sessao.pedirLink() }
                 Button("Mostrar histórico") { Kanji.shared.janelas.mostrarPrincipal() }
                     .keyboardShortcut("y")  // mesmo atalho do histórico no Safari; ⌘H é "Ocultar" no macOS
             }
@@ -77,6 +78,7 @@ final class Kanji {
     let sessao = SessaoDoMac()
     let ditado: Ditado
     let janelas: Janelas
+    private var ouvinteDoKizami: NSObjectProtocol?
 
     private init() {
         ditado = Ditado(historico: historico)
@@ -102,6 +104,17 @@ final class Kanji {
         atalhos.registrar(.abrir)
         atalhos.registrar(.transcrever)
         atalhos.registrar(.perguntar)
+        // Link vindo da ilha do Kizami. Qualquer processo local pode postar esse aviso: o texto é dado e passa pelo
+        // mesmo `Link.validar` do alerta. O link nunca vai para o log, nem como privado.
+        ouvinteDoKizami = DistributedNotificationCenter.default().addObserver(
+            forName: Link.pedidoDoKizami, object: nil, queue: .main) { aviso in
+            let texto = aviso.object as? String
+            MainActor.assumeIsolated {
+                guard let link = texto.flatMap(Link.validar) else { return registro.notice("link inválido do Kizami ignorado") }
+                registro.notice("link recebido do Kizami")
+                Kanji.shared.sessao.transcrever(link: link)
+            }
+        }
         // Primeira vez: a janela de primeiros passos explica e pede cada permissão no momento certo.
         guard UserDefaults.standard.bool(forKey: Ajustes.viuPrimeirosPassos) else { return janelas.mostrarPrimeirosPassos() }
         janelas.mostrarPrincipal()
@@ -125,11 +138,14 @@ struct MenuView: View {
 
         Divider()
         Button(sessao.fase == .gravando
-               ? String(localized: "Parar a transcrição do Mac (\(String(sessao.trechos)) trechos)")
+               ? (sessao.deLink ? String(localized: "Parar a transcrição do link (\(String(sessao.trechos)) trechos)")
+                                : String(localized: "Parar a transcrição do Mac (\(String(sessao.trechos)) trechos)"))
                : String(localized: "Transcrever o áudio do Mac  (\(Acao.transcrever.atalho.descricao))")) {
             sessao.alternar()
         }
         .disabled(sessao.fase == .preparando || sessao.fase == .finalizando)
+        Button("Transcrever um link…") { sessao.pedirLink() }
+            .disabled(sessao.ativa)
         if case .erro(let mensagem) = sessao.fase { Text(mensagem) }
         Button("Abrir transcrições") { FiltroHistorico.shared.mostrarTranscricoes() }
 

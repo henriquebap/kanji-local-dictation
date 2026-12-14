@@ -19,9 +19,15 @@ struct Trecho: Codable, Equatable, Sendable {
 /// Uma sessão de transcrição do áudio do Mac. O JSON é a fonte; o Markdown sai dele para ler e levar
 /// para outro lugar (Obsidian, um e-mail).
 struct Transcricao: Codable, Identifiable, Sendable {
+    /// Application Support/Kanji/Transcricoes. O app grava aqui; o `kanji-mcp` lê daqui para o Claude Code.
+    static let pasta = URL.applicationSupportDirectory.appending(path: "Kanji/Transcricoes")
+
     var id = UUID()
     let inicio: Date
     var fim: Date?
+    /// Quando veio de um link: o título que o site informa e o próprio link. Opcionais, então os arquivos antigos abrem.
+    var video: String?
+    var link: String?
     private(set) var trechos: [Trecho] = []
 
     init(inicio: Date) {
@@ -57,10 +63,10 @@ struct Transcricao: Codable, Identifiable, Sendable {
 
     func markdown() -> String {
         let corpo = turnos().map { "**[\(Self.relogio($0.inicio))] \($0.quem):** \($0.texto)" }
-        return ([titulo] + corpo).joined(separator: "\n\n") + "\n"
+        return ([titulo] + (link.map { ["\($0) · \(data)"] } ?? []) + corpo).joined(separator: "\n\n") + "\n"
     }
 
-    var titulo: String { "# Transcrição — \(data)" }
+    var titulo: String { "# " + (video ?? "Transcrição — \(data)") }
 
     /// "16/11/2026 16:36", para títulos.
     var data: String { Self.titulo.string(from: inicio) }
@@ -115,6 +121,12 @@ struct Transcricao: Codable, Identifiable, Sendable {
     /// O resumo e o feedback ficam ao lado, com o mesmo nome: no Finder os arquivos aparecem juntos.
     static func resumo(de base: URL, _ analise: Analise = .resumo) -> URL {
         base.deletingLastPathComponent().appending(path: "\(base.lastPathComponent) \(analise.rawValue).md")
+    }
+
+    /// As notas que uma conversa no Claude Code deixou sobre a transcrição (`kanji-mcp`, ferramenta `anotar`): a
+    /// memória do que já foi aprofundado. Ao lado, com o mesmo nome, como o resumo.
+    static func notas(de base: URL) -> URL {
+        base.deletingLastPathComponent().appending(path: "\(base.lastPathComponent) notas.md")
     }
 
     /// Se `atual` continua a fala de quem disse `anterior` ou começa um parágrafo novo no arquivo.

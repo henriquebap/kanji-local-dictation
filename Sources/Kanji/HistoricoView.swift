@@ -71,6 +71,10 @@ struct HistoricoView: View {
                 Text("Transcrições").tag(FiltroHistorico.Secao.transcricoes)
             }
             .pickerStyle(.segmented)
+            if ui.secao == .transcricoes {
+                Button("Transcrever um link…", systemImage: "link") { Kanji.shared.sessao.pedirLink() }
+                    .disabled(Kanji.shared.sessao.ativa)
+            }
             Button("Ajustes", systemImage: "gearshape") { Kanji.shared.janelas.mostrarAjustes() }
         }
         .onChange(of: ui.secao) { _, secao in if secao == .transcricoes { arquivo.carregar() } }

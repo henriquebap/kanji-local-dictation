@@ -28,6 +28,16 @@ import Foundation
              "vou fazer um deploy no Claude Code utilizando API deles.")
     conferir("glossário em palavra solta", Fusao.aplicarGlossario("o database é do Stabase,", g), "o database é do Supabase,")
     conferir("par legítimo intocado", Fusao.aplicarGlossario("comi a pizza e subi a base", g), "comi a pizza e subi a base")
+    // Link: o que entra no yt-dlp e qual reconhecedor o idioma do vídeo escolhe.
+    conferir("link do YouTube com espaço", Link.validar("  https://youtu.be/abc?t=10 \n")?.absoluteString ?? "nil", "https://youtu.be/abc?t=10")
+    conferir("texto que não é link", Link.validar("veja isso")?.absoluteString ?? "nil", "nil")
+    conferir("esquema de arquivo recusado", Link.validar("file:///etc/passwd")?.absoluteString ?? "nil", "nil")
+    conferir("javascript: recusado (também vale para o aviso do Kizami)", Link.validar("javascript:alert(1)")?.absoluteString ?? "nil", "nil")
+    conferir("link sem host recusado", Link.validar("https://")?.absoluteString ?? "nil", "nil")
+    conferir("opção disfarçada de link recusada", Link.validar("--exec=rm")?.absoluteString ?? "nil", "nil")
+    conferir("vídeo em pt-BR", Link.reconhecedor("pt-BR") ?? "nil", "pt_BR")
+    conferir("vídeo em inglês", Link.reconhecedor("en-US") ?? "nil", "en_US")
+    conferir("idioma sem reconhecedor fica com os Ajustes", Link.reconhecedor("ja") ?? "nil", "nil")
     conferir("pausa curta é a mesma frase", await rodar(["Tenho.", "Dois anos de experiência."], pausas: [nil, 0.4]),
              "Tenho dois anos de experiência.")
     conferir("pausa longa é frase nova", await rodar(["Já vi que não foi.", "Mas ficou mais rápido."], pausas: [nil, 1.2]),
