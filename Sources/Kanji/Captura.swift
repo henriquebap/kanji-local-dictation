@@ -11,6 +11,8 @@ final class CapturaAoVivo {
     private var mac: AudioDoMac?
     private var arquivo: Task<Void, Never>?
     private var ouvidoAte: Double = 0  // até onde, em segundos do áudio, o reconhecedor já devolveu algo
+    /// 0…1 do arquivo já entregue ao reconhecedor, a cada ponto percentual. Definir antes de `iniciar`.
+    var aoProgressoDoArquivo: (@MainActor @Sendable (Double) -> Void)?
     private(set) var comIngles = false
     private var analyzer: SpeechAnalyzer?
     private var entrada: AsyncStream<AnalyzerInput>.Continuation?
@@ -115,7 +117,11 @@ final class CapturaAoVivo {
             try mac.iniciar(aoBuffer: receber)
         case .arquivo(let url):
             let leitor = try AVAudioFile(forReading: url)  // falha aqui: formato que o AVFoundation não lê
-            arquivo = Task.detached { await Self.ler(leitor, receber: receber) { await self.ouvidoAte } }
+            let avisar = aoProgressoDoArquivo
+            arquivo = Task.detached {
+                await Self.ler(leitor, receber: receber, ouvido: { await self.ouvidoAte },
+                               progresso: { fracao in Task { @MainActor in avisar?(fracao) } })
+            }
         }
     }
 
@@ -235,8 +241,11 @@ final class CapturaAoVivo {
     // ponytail: com o reconhecedor mais lento que 4× (Mac fraco, dois idiomas), a leitura se adianta e a separação
     // de vozes perde trechos; aí esperar pelo progresso sem teto e detectar o silêncio pelo nível do áudio.
     nonisolated private static func ler(_ leitor: AVAudioFile, receber: @Sendable (AVAudioPCMBuffer) -> Void,
-                                        ouvido: @Sendable () async -> Double) async {
+                                        ouvido: @Sendable () async -> Double,
+                                        progresso: @Sendable (Double) -> Void) async {
         let formato = leitor.processingFormat
+        var percentual = -1
+        defer { if !Task.isCancelled { progresso(1) } }  // fim do arquivo, antes de finalizar
         while !Task.isCancelled,
               let buffer = AVAudioPCMBuffer(pcmFormat: formato, frameCapacity: AVAudioFrameCount(formato.sampleRate)) {
             do {
@@ -250,6 +259,11 @@ final class CapturaAoVivo {
             }
             guard buffer.frameLength > 0 else { return }
             receber(buffer)
+            let agora = Int(Double(leitor.framePosition) / Double(max(1, leitor.length)) * 100)
+            if agora != percentual {
+                percentual = agora
+                progresso(min(1, Double(agora) / 100))
+            }
             let enviado = Double(leitor.framePosition) / formato.sampleRate
             for _ in 0..<5 where !Task.isCancelled {
                 guard enviado - (await ouvido()) > 30 else { break }

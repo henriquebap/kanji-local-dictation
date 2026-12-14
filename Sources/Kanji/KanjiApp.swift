@@ -78,7 +78,7 @@ final class Kanji {
     let sessao = SessaoDoMac()
     let ditado: Ditado
     let janelas: Janelas
-    private var ouvinteDoKizami: NSObjectProtocol?
+    private var ouvintesDoKizami: [NSObjectProtocol] = []
 
     private init() {
         ditado = Ditado(historico: historico)
@@ -106,15 +106,24 @@ final class Kanji {
         atalhos.registrar(.perguntar)
         // Link vindo da ilha do Kizami. Qualquer processo local pode postar esse aviso: o texto é dado e passa pelo
         // mesmo `Link.validar` do alerta. O link nunca vai para o log, nem como privado.
-        ouvinteDoKizami = DistributedNotificationCenter.default().addObserver(
-            forName: Link.pedidoDoKizami, object: nil, queue: .main) { aviso in
-            let texto = aviso.object as? String
-            MainActor.assumeIsolated {
-                guard let link = texto.flatMap(Link.validar) else { return registro.notice("link inválido do Kizami ignorado") }
-                registro.notice("link recebido do Kizami")
-                Kanji.shared.sessao.transcrever(link: link)
-            }
-        }
+        let central = DistributedNotificationCenter.default()
+        ouvintesDoKizami = [
+            central.addObserver(forName: Link.pedidoDoKizami, object: nil, queue: .main) { aviso in
+                let texto = aviso.object as? String
+                MainActor.assumeIsolated {
+                    guard let link = texto.flatMap(Link.validar) else { return registro.notice("link inválido do Kizami ignorado") }
+                    registro.notice("link recebido do Kizami")
+                    Kanji.shared.sessao.transcrever(link: link)
+                }
+            },
+            // Clique da pessoa no "Transcrição pronta" da ilha: trazer o Kanji para a frente é o esperado.
+            central.addObserver(forName: Ilha.abrirTranscricao, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    FiltroHistorico.shared.mostrarTranscricoes()
+                    NSApp.activate()
+                }
+            },
+        ]
         // Primeira vez: a janela de primeiros passos explica e pede cada permissão no momento certo.
         guard UserDefaults.standard.bool(forKey: Ajustes.viuPrimeirosPassos) else { return janelas.mostrarPrimeirosPassos() }
         janelas.mostrarPrincipal()

@@ -32,6 +32,7 @@ final class SessaoDoMac {
 
     /// A sessão é de um link (e não do que o Mac toca): para a interface e as mensagens.
     private(set) var deLink = false
+    @ObservationIgnored private var ultimoProgresso = (percentual: -1, quando: Date.distantPast)
 
     // ponytail: limiar fixo, calibrado num podcast; virar ajuste se variar muito entre gravações.
     static let limiar: Float = 0.5
@@ -59,7 +60,7 @@ final class SessaoDoMac {
         guard !ativa else { return }
         fase = .preparando
         (inicio, trechos, maiorNivel, fila, soIngles, firmouAte, falado) = (.now, 0, 0, nil, [], 0, [])
-        (deLink, audioDoLink) = (link != nil, nil)
+        (deLink, audioDoLink, ultimoProgresso) = (link != nil, nil, (-1, .distantPast))
         transcricao = Transcricao(inicio: inicio)
         transcricao?.link = link?.absoluteString
         (voz, memoria, locutores, numeros, ultimoGrupo) = (nil, nil, Locutores(limiar: Self.limiar), [:], nil)
@@ -87,11 +88,24 @@ final class SessaoDoMac {
                 if let link {
                     Ilha.mostrar(String(localized: "Baixando o áudio do link"), simbolo: "arrow.down.circle", cor: "azul",
                                  prioridade: "alta")
-                    let audio = try await Link.baixar(link)
+                    let audio = try await Link.baixar(link) { fracao in
+                        // Um aviso atrasado de "Baixando" depois de começar a transcrever faria a ilha descer de novo.
+                        Task { @MainActor in
+                            guard self.fase == .preparando else { return }
+                            self.progredir(String(localized: "Baixando o áudio do link"), "arrow.down.circle", "azul", fracao)
+                        }
+                    }
                     audioDoLink = audio
                     transcricao?.video = audio.titulo
                     idioma = Link.reconhecedor(audio.idioma) ?? idioma
                     origem = .arquivo(audio.arquivo)
+                    ultimoProgresso = (-1, .distantPast)
+                    captura.aoProgressoDoArquivo = { fracao in
+                        guard self.fase == .gravando else { return }
+                        self.progredir(String(localized: "Transcrevendo o link"), "waveform", "vermelho", fracao)
+                    }
+                } else {
+                    captura.aoProgressoDoArquivo = nil
                 }
                 try await captura.iniciar(
                     idioma: idioma,
@@ -155,10 +169,12 @@ final class SessaoDoMac {
                     ? String(localized: "Nenhum som do Mac chegou. Libere o Kanji em Ajustes do Sistema › Privacidade e Segurança › Gravação de Áudio do Sistema.")
                     : String(localized: "Ouvi o áudio do Mac, mas não reconheci fala."))
             }
-            Ilha.mostrar(String(localized: "Transcrição salva"),
-                         detalhe: String(localized: "\(String(trechos)) trechos em \(String(max(1, Int(Date.now.timeIntervalSince(inicio) / 60)))) min"),
-                         simbolo: "checkmark.circle.fill", cor: "verde", expira: 8,
-                         prioridade: "baixa")  // o som de pronto já avisa; a ilha não precisa descer
+            // Desce e fica 1 min: só o som de pronto passava despercebido. O clique abre a transcrição (`abrirTranscricao`).
+            // Só contagens, nunca o texto nem o título do vídeo (qualquer processo lê esse aviso).
+            let minutos = String(max(1, Int((transcricao?.duracao ?? 0) / 60)))
+            Ilha.mostrar(String(localized: "Transcrição pronta"),
+                         detalhe: String(localized: "Clique para abrir · \(String(trechos)) trechos em \(minutos) min"),
+                         simbolo: "checkmark.circle.fill", cor: "verde", expira: 60, prioridade: "normal")
             fase = .parada
             Transcricoes.shared.carregar()  // a janela do Kanji mostra a sessão nova
         }
@@ -301,6 +317,16 @@ final class SessaoDoMac {
         } catch {
             registro.error("falha ao salvar a transcrição: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Progresso na ilha com o mesmo título, que o Kizami atualiza no lugar. Só quando o ponto percentual muda e no
+    /// máximo uma vez por segundo (o fim sempre passa), para não inundar a ilha.
+    private func progredir(_ titulo: String, _ simbolo: String, _ cor: String, _ fracao: Double) {
+        let percentual = Int(fracao * 100)
+        guard percentual != ultimoProgresso.percentual,
+              percentual == 100 || Date.now.timeIntervalSince(ultimoProgresso.quando) >= 1 else { return }
+        ultimoProgresso = (percentual, .now)
+        Ilha.mostrar(titulo, simbolo: simbolo, cor: cor, prioridade: "alta", progresso: Double(percentual) / 100)
     }
 
     /// O áudio baixado só existe para a transcrição (a regra é não guardar áudio).

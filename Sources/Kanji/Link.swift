@@ -42,7 +42,17 @@ enum Link {
         return nil
     }
 
-    static func baixar(_ link: URL) async throws -> Audio {
+    /// Marca das linhas de progresso no stdout do yt-dlp, que chegam misturadas com as do `--print`.
+    static let marca = "kanji-progresso "
+
+    /// "kanji-progresso 1024 309288 NA" (baixado, total, total estimado) → 0,0033. Sem total nem estimativa: nil.
+    static func fracao(_ linha: String) -> Double? {
+        let campos = linha.dropFirst(marca.count).split(separator: " ").map { Double($0) }
+        guard campos.count == 3, let baixado = campos[0], let total = campos[1] ?? campos[2], total > 0 else { return nil }
+        return min(1, baixado / total)
+    }
+
+    static func baixar(_ link: URL, aoProgresso: @escaping @Sendable (Double) -> Void) async throws -> Audio {
         guard let ytdlp else {
             throw Falha(errorDescription: String(localized: "Para transcrever um link, instale o yt-dlp no Terminal: brew install yt-dlp"))
         }
@@ -54,6 +64,8 @@ enum Link {
         // "--" antes do link: um link que comece com "-" não vira opção.
         processo.arguments = ["--quiet", "--no-warnings", "--no-playlist", "--no-simulate", "-f", "bestaudio[ext=m4a]",
                               "-o", pasta.appending(path: "audio.%(ext)s").path(percentEncoded: false),
+                              "--newline", "--progress", "--progress-template",
+                              "download:\(marca)%(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s",
                               "--print", "title", "--print", "language", "--print", "after_move:filepath",
                               "--", link.absoluteString]
         var ambiente = ProcessInfo.processInfo.environment
@@ -62,12 +74,25 @@ enum Link {
         let (saida, erros) = (Pipe(), Pipe())
         processo.standardOutput = saida
         processo.standardError = erros
-        let status: Int32 = try await withCheckedThrowingContinuation { continuacao in
-            processo.terminationHandler = { continuacao.resume(returning: $0.terminationStatus) }
-            do { try processo.run() } catch { continuacao.resume(throwing: error) }
+        let (fim, avisarFim) = AsyncStream.makeStream(of: Int32.self)
+        processo.terminationHandler = { avisarFim.yield($0.terminationStatus); avisarFim.finish() }
+        do {
+            try processo.run()
+        } catch {
+            try? FileManager.default.removeItem(at: pasta)
+            throw error
         }
-        let linhas = String(decoding: saida.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            .split(separator: "\n").map(String.init)
+        // Lido enquanto baixa: o progresso vai para a ilha; o resto são as três linhas do --print.
+        var linhas: [String] = []
+        for try await linha in saida.fileHandleForReading.bytes.lines {
+            if linha.hasPrefix(marca) {
+                if let fracao = fracao(linha) { aoProgresso(fracao) }
+            } else {
+                linhas.append(linha)
+            }
+        }
+        var status: Int32 = -1
+        for await codigo in fim { status = codigo }
         guard status == 0, linhas.count >= 3, FileManager.default.fileExists(atPath: linhas[2]) else {
             try? FileManager.default.removeItem(at: pasta)
             // A última linha do yt-dlp diz o motivo ("Video unavailable", "Private video"). Pode citar o link: privado no log.
