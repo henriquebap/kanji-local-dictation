@@ -80,11 +80,21 @@ final class Transcricoes {
         }
     }
 
+    /// Abre uma conversa nova no Claude Code sobre a transcrição, com o pedido preenchido para a pessoa mandar.
+    func abrirNoClaude(_ t: Transcricao) {
+        guard let base = bases[t.id], let url = Transcricao.conversaNoClaude(nome: base.lastPathComponent) else { return }
+        guard NSWorkspace.shared.urlForApplication(toOpen: url) != nil else {
+            erros[t.id] = String(localized: "Instale o app do Claude para conversar sobre a transcrição.")
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
     /// Vai para o Lixo, não some: dá para recuperar pelo Finder.
     func apagar(_ t: Transcricao) {
         guard !emAndamento(t), resumindo[t.id] == nil, let base = bases[t.id] else { return }
         let arquivos = [base.appendingPathExtension("json"), base.appendingPathExtension("md")]
-            + Analise.allCases.map { Transcricao.resumo(de: base, $0) }
+            + Analise.allCases.map { Transcricao.resumo(de: base, $0) } + [Transcricao.notas(de: base)]
         for url in arquivos where FileManager.default.fileExists(atPath: url.path) {
             do {
                 try FileManager.default.trashItem(at: url, resultingItemURL: nil)

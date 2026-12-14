@@ -183,14 +183,12 @@
 "Cancelar" = "Cancel";
 
 /* Mac audio: Kizami island and recording notice */
-"%@ trechos em %@ min" = "%@ segments in %@ min";
 "A transcrição do Mac parou" = "Mac transcription stopped";
 "Antes de transcrever o áudio do Mac" = "Before transcribing the Mac's audio";
 "Numa chamada: o seu microfone também entra" = "On a call: your microphone is included too";
 "O Kanji vai transcrever tudo o que o Mac tocar. Numa chamada, o seu microfone também entra, como “Você”. Avise as pessoas antes de transcrever uma reunião: gravar uma conversa sem consentimento pode ferir a LGPD e as regras da sua empresa.\n\nO áudio não sai do Mac. O texto fica em Application Support › Kanji › Transcricoes." = "Kanji will transcribe everything the Mac plays. On a call, your microphone is included too, as “Você” (“You”). Tell people before you transcribe a meeting: recording a conversation without consent may break privacy laws (such as the LGPD) and your company's rules.\n\nThe audio never leaves the Mac. The text is saved in Application Support › Kanji › Transcricoes.";
 "Transcrevendo o áudio do Mac" = "Transcribing the Mac's audio";
 "Transcrever" = "Transcribe";
-"Transcrição salva" = "Transcript saved";
 
 /* Transcripts in the Kanji window */
 "Transcrições" = "Transcripts";
@@ -252,3 +250,24 @@
 "Feedback salvo nas notas: %@" = "Feedback saved to your notes: %@";
 "Não consegui salvar nas notas: %@" = "Couldn't save to your notes: %@";
 "Não achei a pasta de notas. Escolha de novo em Ajustes › Entrevista." = "Couldn't find the notes folder. Pick it again in Settings › Interview.";
+
+/* Transcrever um link */
+"Transcrever um link…" = "Transcribe a Link…";
+"Transcrever um link" = "Transcribe a link";
+"Cole o link de um vídeo. O Kanji baixa só o áudio, transcreve no Mac, sem precisar tocar o vídeo, e apaga o áudio no fim." = "Paste a video link. Kanji downloads only the audio, transcribes it on your Mac without playing the video, and deletes the audio when it's done.";
+"Isso não parece um link." = "That doesn't look like a link.";
+"Baixando o áudio do link" = "Downloading the link's audio";
+"Transcrevendo o link" = "Transcribing the link";
+"Parar a transcrição do link (%@ trechos)" = "Stop Link Transcription (%@ segments)";
+"Não reconheci fala no áudio do link." = "I didn't recognize any speech in the link's audio.";
+"Para transcrever um link, instale o yt-dlp no Terminal: brew install yt-dlp" = "To transcribe a link, install yt-dlp in Terminal: brew install yt-dlp";
+"Transcrição pronta" = "Transcript ready";
+"Clique para abrir · %@ trechos em %@ min" = "Click to open · %@ segments in %@ min";
+"Claude" = "Claude";
+"Conversar sobre esta transcrição numa sessão nova do Claude Code (o pedido vem preenchido, você manda)" = "Talk about this transcript in a new Claude Code session (the request is prefilled; you send it)";
+"Instale o app do Claude para conversar sobre a transcrição." = "Install the Claude app to talk about the transcript.";
+"O site recusou o download. Atualize o yt-dlp no Terminal: brew upgrade yt-dlp" = "The site refused the download. Update yt-dlp in Terminal: brew upgrade yt-dlp";
+"O yt-dlp não reconhece esse link como um vídeo." = "yt-dlp doesn't recognize this link as a video.";
+"O vídeo está indisponível ou é privado." = "The video is unavailable or private.";
+"Não consegui baixar o áudio do link." = "Couldn't download the link's audio.";
+"Cancelar o link" = "Cancel Link";

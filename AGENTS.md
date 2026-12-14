@@ -23,6 +23,7 @@ make install   # copia para /Applications e abre
 make teste     # testes das regras puras (sem microfone nem modelo)
 swift scripts/check-localization.swift  # toda string da interface tem inglês; .strings válidos; lê o bundle se houver build
 make zip       # free release zip signed with "Kanji Dev" (docs/DISTRIBUTION.md)
+make mcp       # kanji-mcp (Sources/KanjiMCP): MCP server so Claude Code reads the transcripts; doesn't restart the app
 make dist      # notarized release, later: needs the paid Developer ID
 ```
 
@@ -48,8 +49,10 @@ For each dictation, the history stores the raw transcription (`bruto`) and the f
 | `AudioDoMac.swift` | Core Audio process tap (everything the Mac plays, minus Kanji) |
 | `SessaoDoMac.swift`, `Transcricao.swift` | Long Mac-audio transcription session, saved as JSON + Markdown per segment |
 | `CanalDoMicrofone.swift` | "You" channel: microphone turns on by itself while another app (a call) uses it |
+| `Link.swift` | A link's audio via the user's own `yt-dlp` (temp m4a, deleted after), fed to `SessaoDoMac` as a file instead of the tap |
 | `Vozes.swift`, `Locutores.swift` | Optional speaker separation: CoreML voice embeddings, model download, online clustering |
 | `Transcricoes.swift`, `TranscricoesView.swift` | Transcripts section of the main window: list, read, rename speakers, summarize, interview feedback (and saving it to the notes folder), Trash |
+| `../KanjiMCP/main.swift` | `kanji-mcp`, separate binary: stdio MCP server (Foundation only) that lists, reads, searches and annotates the transcripts for Claude Code. Built with `Transcricao.swift` alone |
 | `Notas.swift`, `EntrevistaView.swift` | Interview mode, step 1: career notes folder (read at question time, never copied) and "ask my notes" in Settings |
 | `Pergunta.swift`, `PerguntaNoModelo.swift` | Interview mode, step 2: does the interviewer's turn ask for an answer? Pure PT/EN cue rule, then the Mac's model for what it rejects. Measured on two labeled sets in `Tests/perguntas-entrevista*.tsv` (`make teste`; `./build/teste --modelo` for the model) |
 | `ModoEntrevista.swift` | Interview mode, step 3: live turn of the interviewer, triggers (English firmed, a pause in the Portuguese draft, Portuguese firmed), streamed cloud bullets, corner panel kept out of screen capture, ⌃⌥P |
@@ -86,7 +89,8 @@ For each dictation, the history stores the raw transcription (`bruto`) and the f
    - Text must never disappear: if there's no field, it stays in the clipboard and in the history.
 6. **Audio never leaves the Mac.** Only text goes to the cloud, and only to the provider the user chose.
 7. **No third-party dependencies.** Apple frameworks only. Open an issue before adding one.
-   - The one exception is data, not code: the optional speaker-separation weights (CC BY 4.0, credited in `NOTICE`), downloaded at a pinned revision and checked by SHA-256 (`ModeloDeVozes`). Never bundle them or load an unchecked file.
+   - One exception is data, not code: the optional speaker-separation weights (CC BY 4.0, credited in `NOTICE`), downloaded at a pinned revision and checked by SHA-256 (`ModeloDeVozes`). Never bundle them or load an unchecked file.
+   - The other is a tool the user installs, never bundled or downloaded by Kanji: `yt-dlp` (Homebrew) for *Transcribe a Link* (`Link.swift`), run by absolute path. Without it the feature explains how to install it; nothing else depends on it.
 
 ## Conventions
 

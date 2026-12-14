@@ -7,7 +7,7 @@ import Observation
 final class SessaoDoMac {
     enum Fase: Equatable { case parada, preparando, gravando, finalizando, erro(String) }
 
-    static let pasta = URL.applicationSupportDirectory.appending(path: "Kanji/Transcricoes")
+    static let pasta = Transcricao.pasta
 
     private(set) var fase: Fase = .parada
     private(set) var inicio = Date()
@@ -28,6 +28,12 @@ final class SessaoDoMac {
     @ObservationIgnored private var locutores = Locutores(limiar: SessaoDoMac.limiar)
     @ObservationIgnored private var numeros: [Int: Int] = [:]  // grupo → número no arquivo, na ordem em que aparece
     @ObservationIgnored private var ultimoGrupo: Int?  // quem falava por último, para a janela que ficou sem áudio
+    @ObservationIgnored private var audioDoLink: Link.Audio?  // sessão de um link: o áudio baixado, apagado ao terminar
+    @ObservationIgnored private var preparo: Task<Void, Never>?  // até gravar: o download de um link pode ser cancelado
+
+    /// A sessão é de um link (e não do que o Mac toca): para a interface e as mensagens.
+    private(set) var deLink = false
+    @ObservationIgnored private var ultimoProgresso = (percentual: -1, quando: Date.distantPast)
 
     // ponytail: limiar fixo, calibrado num podcast; virar ajuste se variar muito entre gravações.
     static let limiar: Float = 0.5
@@ -40,18 +46,27 @@ final class SessaoDoMac {
     func alternar() {
         switch fase {
         case .gravando: parar()
-        case .preparando, .finalizando: break
+        case .preparando: if deLink { parar() }
+        case .finalizando: break
         case .parada, .erro: if Self.consentiu() { iniciar() }
         }
     }
 
-    func iniciar() {
+    /// Transcreve o áudio de um link sem tocar o vídeo: pausar ou voltar o player não muda nada, e um vídeo de
+    /// uma hora fica pronto em minutos. Não pede o aviso de reunião: não há microfone nem chamada.
+    func transcrever(link: URL) {
+        iniciar(link: link)
+    }
+
+    func iniciar(link: URL? = nil) {
         guard !ativa else { return }
         fase = .preparando
         (inicio, trechos, maiorNivel, fila, soIngles, firmouAte, falado) = (.now, 0, 0, nil, [], 0, [])
+        (deLink, audioDoLink, ultimoProgresso) = (link != nil, nil, (-1, .distantPast))
         transcricao = Transcricao(inicio: inicio)
+        transcricao?.link = link?.absoluteString
         (voz, memoria, locutores, numeros, ultimoGrupo) = (nil, nil, Locutores(limiar: Self.limiar), [:], nil)
-        Task {
+        preparo = Task {
             do {
                 if UserDefaults.standard.bool(forKey: Ajustes.separarLocutores) {
                     if ModeloDeVozes.shared.estado == .pronto {
@@ -70,19 +85,49 @@ final class SessaoDoMac {
                         registro.notice("separação de locutores ligada, mas o modelo não está pronto; sessão sem locutores")
                     }
                 }
-                let idioma = UserDefaults.standard.string(forKey: Ajustes.idioma) ?? "pt_BR"
+                var idioma = UserDefaults.standard.string(forKey: Ajustes.idioma) ?? "pt_BR"
+                var origem = CapturaAoVivo.Origem.mac
+                if let link {
+                    Ilha.mostrar(String(localized: "Baixando o áudio do link"), simbolo: "arrow.down.circle", cor: "azul",
+                                 prioridade: "alta")
+                    let audio = try await Link.baixar(link) { fracao in
+                        // Um aviso atrasado de "Baixando" depois de começar a transcrever faria a ilha descer de novo.
+                        Task { @MainActor in
+                            guard self.fase == .preparando else { return }
+                            self.progredir(String(localized: "Baixando o áudio do link"), "arrow.down.circle", "azul", fracao)
+                        }
+                    }
+                    audioDoLink = audio
+                    transcricao?.video = audio.titulo
+                    idioma = Link.reconhecedor(audio.idioma) ?? idioma
+                    origem = .arquivo(audio.arquivo)
+                    ultimoProgresso = (-1, .distantPast)
+                    captura.aoProgressoDoArquivo = { fracao in
+                        guard self.fase == .gravando else { return }
+                        self.progredir(String(localized: "Transcrevendo o link"), "waveform", "vermelho", fracao)
+                    }
+                } else {
+                    captura.aoProgressoDoArquivo = nil
+                }
                 try await captura.iniciar(
                     idioma: idioma,
                     ingles: UserDefaults.standard.bool(forKey: Ajustes.misturarIngles) && idioma.hasPrefix("pt"),
-                    origem: .mac,
+                    origem: origem,
                     aoNivel: { self.maiorNivel = max(self.maiorNivel, $0) },
                     aoTexto: { self.entrevista.ouvirRascunho($1) },
                     aoTrecho: { self.entrevista.ouvirPortugues($1); self.enfileirar($1) },
                     aoTrechoIngles: { self.entrevista.ouvirIngles($1); self.soEmIngles($0, $1) },
                     memoria: memoria)
+                try Task.checkCancellation()  // cancelada durante o iniciar da captura: o catch desliga e apaga
                 fase = .gravando
-                entrevista.comecar(em: .now)  // o relógio do áudio começa com a captura, não com o pedido
                 mostrarNaIlha(chamada: false)
+                if link != nil {
+                    registro.notice("sessão de link transcrevendo (\(idioma, privacy: .public))")
+                    // O arquivo acabou: para sozinha. Parada antes pela pessoa, o `parar` daqui não faz nada.
+                    Task { await captura.fimDoArquivo(); parar() }
+                    return
+                }
+                entrevista.comecar(em: .now)  // o relógio do áudio começa com a captura, não com o pedido
                 microfone.vigiar(desde: .now, aoMudar: { self.mostrarNaIlha(chamada: $0) }) { texto, palavras in
                     self.enfileirarDoMicrofone(texto, palavras)
                 }
@@ -90,7 +135,14 @@ final class SessaoDoMac {
                 Som.tocar(.inicio)  // o tap exclui o Kanji: o som não entra na transcrição
             } catch {
                 await captura.cancelar()
-                falhar(String(localized: "Não consegui ouvir o áudio do Mac: \(error.localizedDescription)"))
+                apagarAudioDoLink()
+                if error is CancellationError {
+                    fase = .parada
+                    Ilha.remover()
+                    return registro.notice("download do link cancelado")
+                }
+                falhar(link == nil ? String(localized: "Não consegui ouvir o áudio do Mac: \(error.localizedDescription)")
+                                   : error.localizedDescription)
             }
         }
     }
@@ -99,6 +151,12 @@ final class SessaoDoMac {
     private(set) var finalizacao: Task<Void, Never>?
 
     func parar() {
+        // Baixando um link: cancela o yt-dlp e apaga o que veio. O app, ao fechar, espera isso pelo `finalizacao`.
+        if fase == .preparando, deLink, let preparo {
+            preparo.cancel()
+            finalizacao = preparo
+            return
+        }
         guard fase == .gravando else { return }
         fase = .finalizando
         entrevista.terminar()
@@ -114,19 +172,23 @@ final class SessaoDoMac {
             }
             transcricao?.fim = .now
             salvar()
+            apagarAudioDoLink()
             (voz, memoria) = (nil, nil)  // o modelo e os 3 min de áudio só ocupam memória durante a sessão
             registro.notice("sessão do Mac: \(self.trechos) trechos em \(Int(Date.now.timeIntervalSince(self.inicio))) s, pico \(self.maiorNivel, privacy: .public)")
             Som.tocar(.pronto)
             guard trechos > 0 else {
+                if deLink { return falhar(String(localized: "Não reconheci fala no áudio do link.")) }
                 // Sem a permissão, o tap entrega silêncio sem dar erro: o nível nunca sobe.
                 return falhar(maiorNivel < 0.05
                     ? String(localized: "Nenhum som do Mac chegou. Libere o Kanji em Ajustes do Sistema › Privacidade e Segurança › Gravação de Áudio do Sistema.")
                     : String(localized: "Ouvi o áudio do Mac, mas não reconheci fala."))
             }
-            Ilha.mostrar(String(localized: "Transcrição salva"),
-                         detalhe: String(localized: "\(String(trechos)) trechos em \(String(max(1, Int(Date.now.timeIntervalSince(inicio) / 60)))) min"),
-                         simbolo: "checkmark.circle.fill", cor: "verde", expira: 8,
-                         prioridade: "baixa")  // o som de pronto já avisa; a ilha não precisa descer
+            // Desce e fica 1 min: só o som de pronto passava despercebido. O clique abre a transcrição (`abrirTranscricao`).
+            // Só contagens, nunca o texto nem o título do vídeo (qualquer processo lê esse aviso).
+            let minutos = String(max(1, Int((transcricao?.duracao ?? 0) / 60)))
+            Ilha.mostrar(String(localized: "Transcrição pronta"),
+                         detalhe: String(localized: "Clique para abrir · \(String(trechos)) trechos em \(minutos) min"),
+                         simbolo: "checkmark.circle.fill", cor: "verde", expira: 60, prioridade: "normal")
             fase = .parada
             Transcricoes.shared.carregar()  // a janela do Kanji mostra a sessão nova
         }
@@ -271,6 +333,23 @@ final class SessaoDoMac {
         }
     }
 
+    /// Progresso na ilha com o mesmo título, que o Kizami atualiza no lugar. Só quando o ponto percentual muda e no
+    /// máximo uma vez por segundo (o fim sempre passa), para não inundar a ilha.
+    private func progredir(_ titulo: String, _ simbolo: String, _ cor: String, _ fracao: Double) {
+        let percentual = Int(fracao * 100)
+        guard percentual != ultimoProgresso.percentual,
+              percentual == 100 || Date.now.timeIntervalSince(ultimoProgresso.quando) >= 1 else { return }
+        ultimoProgresso = (percentual, .now)
+        Ilha.mostrar(titulo, simbolo: simbolo, cor: cor, prioridade: "alta", progresso: Double(percentual) / 100)
+    }
+
+    /// O áudio baixado só existe para a transcrição (a regra é não guardar áudio).
+    private func apagarAudioDoLink() {
+        guard let audioDoLink else { return }
+        try? FileManager.default.removeItem(at: audioDoLink.pasta)
+        self.audioDoLink = nil
+    }
+
     private func falhar(_ mensagem: String) {
         registro.error("\(mensagem, privacy: .public)")
         fase = .erro(mensagem)
@@ -282,10 +361,31 @@ final class SessaoDoMac {
     /// Fica na ilha do Kizami enquanto grava. Uma chamada aparece à parte porque aí a sua voz também entra.
     private func mostrarNaIlha(chamada: Bool) {
         guard fase == .gravando else { return }  // o microfone desliga ao parar: não volta a dizer "transcrevendo"
-        Ilha.mostrar(String(localized: "Transcrevendo o áudio do Mac"),
+        Ilha.mostrar(deLink ? String(localized: "Transcrevendo o link") : String(localized: "Transcrevendo o áudio do Mac"),
                      detalhe: chamada ? String(localized: "Numa chamada: o seu microfone também entra") : nil,
                      simbolo: chamada ? "mic.fill" : "waveform", cor: "vermelho",
                      prioridade: "alta")  // gravando: fica à frente da música e de avisos comuns
+    }
+
+    /// Pede o link, já preenchido com o que estiver copiado, se for um link: copiar no navegador e dar Enter aqui.
+    func pedirLink() {
+        guard !ativa else { return }
+        let campo = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
+        campo.placeholderString = "https://www.youtube.com/watch?v=…"
+        if let copiado = NSPasteboard.general.string(forType: .string), let link = Link.validar(copiado) {
+            campo.stringValue = link.absoluteString
+        }
+        let alerta = NSAlert()
+        alerta.messageText = String(localized: "Transcrever um link")
+        alerta.informativeText = String(localized: "Cole o link de um vídeo. O Kanji baixa só o áudio, transcreve no Mac, sem precisar tocar o vídeo, e apaga o áudio no fim.")
+        alerta.accessoryView = campo
+        alerta.addButton(withTitle: String(localized: "Transcrever"))
+        alerta.addButton(withTitle: String(localized: "Cancelar"))
+        alerta.window.initialFirstResponder = campo
+        NSApp.activate()  // pelo menu da barra o Kanji não está na frente, e o alerta ficaria atrás
+        guard alerta.runModal() == .alertFirstButtonReturn else { return }
+        guard let link = Link.validar(campo.stringValue) else { return falhar(String(localized: "Isso não parece um link.")) }
+        transcrever(link: link)
     }
 
     /// Na primeira vez, lembra que transcrever uma reunião pede o consentimento de quem está nela.

@@ -13,7 +13,11 @@ enum Ilha {
         let cor: String
         let expira: Double
         let prioridade: String
+        let progresso: Double?  // nil fica fora do JSON: um Kizami antigo não vê o campo
     }
+
+    /// O clique na atividade pronta (sem progresso) na ilha posta isto, sem dado nenhum: abrir a transcrição.
+    static let abrirTranscricao = Notification.Name("io.github.henriquebap.kanji.abrirTranscricao")
 
     private static let id = "kanji-transcricao"
     private static let prefixo = "io.github.henriquebap.kizami."
@@ -23,10 +27,11 @@ enum Ilha {
     /// - expira: segundos na ilha; 0 fica até `remover`.
     /// - prioridade: baixa, normal, alta ou urgente. A ilha ordena por ela, e "baixa" entra sem descer.
     ///   Um Kizami anterior ao campo ignora e trata como normal.
+    /// - progresso: 0…1, um anel em volta do ícone. Com o mesmo título, a ilha atualiza no lugar, sem descer de novo.
     static func mostrar(_ titulo: String, detalhe: String? = nil, simbolo: String, cor: String, expira: Double = 0,
-                        prioridade: String) {
+                        prioridade: String, progresso: Double? = nil) {
         let atividade = Atividade(id: id, titulo: titulo, detalhe: detalhe, simbolo: simbolo, cor: cor, expira: expira,
-                                  prioridade: prioridade)
+                                  prioridade: prioridade, progresso: progresso)
         guard let json = try? JSONEncoder().encode(atividade) else { return }
         postar("enviar", String(decoding: json, as: UTF8.self))
     }

@@ -19,9 +19,15 @@ struct Trecho: Codable, Equatable, Sendable {
 /// Uma sessão de transcrição do áudio do Mac. O JSON é a fonte; o Markdown sai dele para ler e levar
 /// para outro lugar (Obsidian, um e-mail).
 struct Transcricao: Codable, Identifiable, Sendable {
+    /// Application Support/Kanji/Transcricoes. O app grava aqui; o `kanji-mcp` lê daqui para o Claude Code.
+    static let pasta = URL.applicationSupportDirectory.appending(path: "Kanji/Transcricoes")
+
     var id = UUID()
     let inicio: Date
     var fim: Date?
+    /// Quando veio de um link: o título que o site informa e o próprio link. Opcionais, então os arquivos antigos abrem.
+    var video: String?
+    var link: String?
     private(set) var trechos: [Trecho] = []
 
     init(inicio: Date) {
@@ -57,10 +63,10 @@ struct Transcricao: Codable, Identifiable, Sendable {
 
     func markdown() -> String {
         let corpo = turnos().map { "**[\(Self.relogio($0.inicio))] \($0.quem):** \($0.texto)" }
-        return ([titulo] + corpo).joined(separator: "\n\n") + "\n"
+        return ([titulo] + (link.map { ["\($0) · \(data)"] } ?? []) + corpo).joined(separator: "\n\n") + "\n"
     }
 
-    var titulo: String { "# Transcrição — \(data)" }
+    var titulo: String { "# " + (video ?? "Transcrição — \(data)") }
 
     /// "16/11/2026 16:36", para títulos.
     var data: String { Self.titulo.string(from: inicio) }
@@ -115,6 +121,27 @@ struct Transcricao: Codable, Identifiable, Sendable {
     /// O resumo e o feedback ficam ao lado, com o mesmo nome: no Finder os arquivos aparecem juntos.
     static func resumo(de base: URL, _ analise: Analise = .resumo) -> URL {
         base.deletingLastPathComponent().appending(path: "\(base.lastPathComponent) \(analise.rawValue).md")
+    }
+
+    /// As notas que uma conversa no Claude Code deixou sobre a transcrição (`kanji-mcp`, ferramenta `anotar`): a
+    /// memória do que já foi aprofundado. Ao lado, com o mesmo nome, como o resumo.
+    static func notas(de base: URL) -> URL {
+        base.deletingLastPathComponent().appending(path: "\(base.lastPathComponent) notas.md")
+    }
+
+    /// Uma sessão nova do Claude Code no app do Claude, com o pedido preenchido e não enviado: a pessoa revisa e
+    /// manda (`claude://code/new?q=`, support.claude.com/en/articles/14729294). Só o nome do arquivo vai no link: o
+    /// Claude lê o texto pelo `kanji-mcp`, então a transcrição não passa por URL e um vídeo de horas não estoura o
+    /// limite de ~14 mil caracteres do `q`. O título do vídeo fica de fora: vem do site e seria texto de terceiros
+    /// dentro do pedido (pelo MCP ele chega como dado).
+    static func conversaNoClaude(nome: String) -> URL? {
+        let pedido = "Use o servidor MCP kanji: leia a transcrição \"\(nome)\" com ler_transcricao. Depois me dê um "
+            + "resumo curto e os tópicos principais com os tempos [HH:MM:SS], para eu escolher o que aprofundar. No fim, "
+            + "ofereça salvar as conclusões com anotar."
+        // O URLComponents deixa "&" e "+" sem codificar no valor: um nome com "&" cortaria o `q`.
+        var permitidos = CharacterSet.urlQueryAllowed
+        permitidos.remove(charactersIn: "&=+?#")
+        return pedido.addingPercentEncoding(withAllowedCharacters: permitidos).flatMap { URL(string: "claude://code/new?q=" + $0) }
     }
 
     /// Se `atual` continua a fala de quem disse `anterior` ou começa um parágrafo novo no arquivo.

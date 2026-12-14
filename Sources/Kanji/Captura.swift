@@ -2,13 +2,17 @@ import Accelerate
 import AVFoundation
 import Speech
 
-/// Microfone ou áudio do Mac → SpeechAnalyzer ao vivo. Entrega o nível do áudio e o texto parcial enquanto grava.
+/// Microfone, áudio do Mac ou um arquivo (o áudio de um link) → SpeechAnalyzer. Entrega o nível do áudio e o texto parcial enquanto grava.
 @MainActor
 final class CapturaAoVivo {
-    enum Origem { case microfone, mac }
+    enum Origem { case microfone, mac, arquivo(URL) }
 
     private var engine: AVAudioEngine?  // criado a cada gravação: um engine criado antes da permissão do microfone grava silêncio
     private var mac: AudioDoMac?
+    private var arquivo: Task<Void, Never>?
+    private var ouvidoAte: Double = 0  // até onde, em segundos do áudio, o reconhecedor já devolveu algo
+    /// 0…1 do arquivo já entregue ao reconhecedor, a cada ponto percentual. Definir antes de `iniciar`.
+    var aoProgressoDoArquivo: (@MainActor @Sendable (Double) -> Void)?
     private(set) var comIngles = false
     private var analyzer: SpeechAnalyzer?
     private var entrada: AsyncStream<AnalyzerInput>.Continuation?
@@ -56,11 +60,12 @@ final class CapturaAoVivo {
         let (fluxo, entrada) = AsyncStream.makeStream(of: AnalyzerInput.self)
         try await analyzer.start(inputSequence: fluxo)
 
-        (firmado, rascunho, palavrasPrincipal, palavrasIngles) = ("", "", [], [])
+        (firmado, rascunho, palavrasPrincipal, palavrasIngles, ouvidoAte) = ("", "", [], [], 0)
         comIngles = ingles
         leituras = [Task {
             do {
                 for try await r in principal.results {
+                    ouvidoAte = max(ouvidoAte, r.range.end.seconds)
                     let texto = String(r.text.characters)
                     if r.isFinal {
                         firmado += texto
@@ -110,7 +115,19 @@ final class CapturaAoVivo {
             let mac = AudioDoMac()
             self.mac = mac
             try mac.iniciar(aoBuffer: receber)
+        case .arquivo(let url):
+            let leitor = try AVAudioFile(forReading: url)  // falha aqui: formato que o AVFoundation não lê
+            let avisar = aoProgressoDoArquivo
+            arquivo = Task.detached {
+                await Self.ler(leitor, receber: receber, ouvido: { await self.ouvidoAte },
+                               progresso: { fracao in Task { @MainActor in avisar?(fracao) } })
+            }
         }
+    }
+
+    /// Volta quando o arquivo inteiro entrou no reconhecedor (ou a leitura foi cancelada ao parar).
+    func fimDoArquivo() async {
+        await arquivo?.value
     }
 
     /// Para o microfone, espera os modelos firmarem o fim da fala e devolve o que foi reconhecido.
@@ -176,6 +193,8 @@ final class CapturaAoVivo {
         engine = nil
         mac?.parar()
         mac = nil
+        arquivo?.cancel()
+        arquivo = nil
         entrada?.finish()
         entrada = nil
     }
@@ -211,6 +230,44 @@ final class CapturaAoVivo {
                let copia = reamostrar(buffer, para: formatoDaMemoria, conversor: &paraMemoria),
                let dados = copia.floatChannelData {
                 memoria.anexar(UnsafeBufferPointer(start: dados[0], count: Int(copia.frameLength)))
+            }
+        }
+    }
+
+    /// Lê o arquivo um segundo por vez, mais rápido que o tempo real, sem passar 30 s à frente do reconhecedor: a
+    /// separação de vozes guarda só os últimos 180 s de áudio (`MemoriaDeAudio`), e o áudio de uma frase precisa
+    /// estar lá quando ela firmar. Em silêncio ou música o reconhecedor não devolve nada; a espera tem teto para
+    /// não travar, e esses trechos andam a 4× ou mais.
+    // ponytail: com o reconhecedor mais lento que 4× (Mac fraco, dois idiomas), a leitura se adianta e a separação
+    // de vozes perde trechos; aí esperar pelo progresso sem teto e detectar o silêncio pelo nível do áudio.
+    nonisolated private static func ler(_ leitor: AVAudioFile, receber: @Sendable (AVAudioPCMBuffer) -> Void,
+                                        ouvido: @Sendable () async -> Double,
+                                        progresso: @Sendable (Double) -> Void) async {
+        let formato = leitor.processingFormat
+        var percentual = -1
+        defer { if !Task.isCancelled { progresso(1) } }  // fim do arquivo, antes de finalizar
+        while !Task.isCancelled,
+              let buffer = AVAudioPCMBuffer(pcmFormat: formato, frameCapacity: AVAudioFrameCount(formato.sampleRate)) {
+            do {
+                try leitor.read(into: buffer)
+            } catch let erro as NSError where erro.code == -39 {
+                // kAudioFileEndOfFileError: num AAC o tamanho é estimado e a última leitura bate no fim (visto com um
+                // vídeo do YouTube). É o fim normal do arquivo.
+                return
+            } catch {
+                return registro.error("leitura do arquivo de áudio falhou: \(error.localizedDescription, privacy: .public)")
+            }
+            guard buffer.frameLength > 0 else { return }
+            receber(buffer)
+            let agora = Int(Double(leitor.framePosition) / Double(max(1, leitor.length)) * 100)
+            if agora != percentual {
+                percentual = agora
+                progresso(min(1, Double(agora) / 100))
+            }
+            let enviado = Double(leitor.framePosition) / formato.sampleRate
+            for _ in 0..<5 where !Task.isCancelled {
+                guard enviado - (await ouvido()) > 30 else { break }
+                try? await Task.sleep(for: .milliseconds(50))
             }
         }
     }

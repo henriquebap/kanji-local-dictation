@@ -7,7 +7,7 @@ struct LinhaDaTranscricao: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(transcricao.inicio.formatted(date: .abbreviated, time: .shortened))
-            Text(transcricao.turnos().first?.texto ?? "")
+            Text(transcricao.video ?? transcricao.turnos().first?.texto ?? "")
                 .lineLimit(2)
                 .foregroundStyle(.secondary)
             HStack(spacing: 4) {
@@ -49,7 +49,7 @@ struct DetalheDaTranscricao: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(transcricao.data).font(.title2.weight(.semibold))
+                    Text(transcricao.video ?? transcricao.data).font(.title2.weight(.semibold))
                     Text("\(LinhaDaTranscricao.duracao(transcricao.duracao)) · \(transcricao.locutores.joined(separator: ", "))")
                         .foregroundStyle(.secondary)
                     if andamento { Label("Gravando: renomear e apagar ficam para depois de parar", systemImage: "record.circle") }
@@ -134,12 +134,19 @@ struct DetalheDaTranscricao: View {
             }
             .help("Feedback de entrevista: pontos fortes e o que melhorar nas suas respostas (as do Você)")
             .disabled(resumindo)
+            Button("Claude", systemImage: "bubble.left.and.text.bubble.right") { arquivo.abrirNoClaude(transcricao) }
+                .help("Conversar sobre esta transcrição numa sessão nova do Claude Code (o pedido vem preenchido, você manda)")
+            // Só o ícone, como o Finder: com o botão do Claude, os rótulos voltavam a não caber.
             Button("Copiar", systemImage: "doc.on.doc") { Area.copiar(transcricao.markdown(), historico: historico) }
+                .labelStyle(.iconOnly)
+                .help("Copiar")
             Menu("Renomear", systemImage: "person.text.rectangle") {
                 ForEach(transcricao.locutores, id: \.self) { quem in
                     Button(quem) { (renomeacao.antigo, renomeacao.novo) = (quem, quem) }
                 }
             }
+            .labelStyle(.iconOnly)  // o menu era o mais largo da barra; com o botão do Claude, Resumir e Feedback saíam cortados
+            .help("Renomear")
             .fixedSize()
             .disabled(andamento)
             // Só o ícone: com o botão do feedback, os rótulos não cabiam e todos saíam cortados ("Resumi…").

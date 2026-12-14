@@ -28,6 +28,27 @@ import Foundation
              "vou fazer um deploy no Claude Code utilizando API deles.")
     conferir("glossário em palavra solta", Fusao.aplicarGlossario("o database é do Stabase,", g), "o database é do Supabase,")
     conferir("par legítimo intocado", Fusao.aplicarGlossario("comi a pizza e subi a base", g), "comi a pizza e subi a base")
+    // Link: o que entra no yt-dlp e qual reconhecedor o idioma do vídeo escolhe.
+    conferir("link do YouTube com espaço", Link.validar("  https://youtu.be/abc?t=10 \n")?.absoluteString ?? "nil", "https://youtu.be/abc?t=10")
+    conferir("texto que não é link", Link.validar("veja isso")?.absoluteString ?? "nil", "nil")
+    conferir("esquema de arquivo recusado", Link.validar("file:///etc/passwd")?.absoluteString ?? "nil", "nil")
+    conferir("javascript: recusado (também vale para o aviso do Kizami)", Link.validar("javascript:alert(1)")?.absoluteString ?? "nil", "nil")
+    conferir("link sem host recusado", Link.validar("https://")?.absoluteString ?? "nil", "nil")
+    conferir("opção disfarçada de link recusada", Link.validar("--exec=rm")?.absoluteString ?? "nil", "nil")
+    conferir("progresso do yt-dlp", Link.fracao("kanji-progresso 1024 4096 NA").map { String($0) } ?? "nil", "0.25")
+    conferir("progresso pela estimativa", Link.fracao("kanji-progresso 50 NA 200").map { String($0) } ?? "nil", "0.25")
+    conferir("progresso sem total", Link.fracao("kanji-progresso 50 NA NA").map { String($0) } ?? "nil", "nil")
+    let conversa = Transcricao.conversaNoClaude(nome: "Harness & Loop + RAG?")
+    conferir("conversa no Claude Code", conversa.map { "\($0.scheme ?? "")://\($0.host() ?? "")\($0.path())" } ?? "nil", "claude://code/new")
+    conferir("nome com & e + inteiro no pedido",
+             conversa.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first?.value }
+                .map { $0.contains("\"Harness & Loop + RAG?\"") ? "ok" : $0 } ?? "nil", "ok")
+    conferir("erro do yt-dlp sem o link", Link.motivo("ERROR: Unsupported URL: https://exemplo.com/v?id=1").contains("exemplo") ? "vazou" : "ok", "ok")
+    conferir("erro 403 pede atualizar o yt-dlp", Link.motivo("ERROR: unable to download video data: HTTP Error 403: Forbidden").contains("brew upgrade") ? "ok" : "não", "ok")
+    conferir("vídeo privado sem o id", Link.motivo("ERROR: [youtube] abc123XYZ: Private video. Sign in").contains("abc123XYZ") ? "vazou" : "ok", "ok")
+    conferir("vídeo em pt-BR", Link.reconhecedor("pt-BR") ?? "nil", "pt_BR")
+    conferir("vídeo em inglês", Link.reconhecedor("en-US") ?? "nil", "en_US")
+    conferir("idioma sem reconhecedor fica com os Ajustes", Link.reconhecedor("ja") ?? "nil", "nil")
     conferir("pausa curta é a mesma frase", await rodar(["Tenho.", "Dois anos de experiência."], pausas: [nil, 0.4]),
              "Tenho dois anos de experiência.")
     conferir("pausa longa é frase nova", await rodar(["Já vi que não foi.", "Mas ficou mais rápido."], pausas: [nil, 1.2]),
