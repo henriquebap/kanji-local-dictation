@@ -29,6 +29,7 @@ final class SessaoDoMac {
     @ObservationIgnored private var numeros: [Int: Int] = [:]  // grupo → número no arquivo, na ordem em que aparece
     @ObservationIgnored private var ultimoGrupo: Int?  // quem falava por último, para a janela que ficou sem áudio
     @ObservationIgnored private var audioDoLink: Link.Audio?  // sessão de um link: o áudio baixado, apagado ao terminar
+    @ObservationIgnored private var preparo: Task<Void, Never>?  // até gravar: o download de um link pode ser cancelado
 
     /// A sessão é de um link (e não do que o Mac toca): para a interface e as mensagens.
     private(set) var deLink = false
@@ -45,7 +46,8 @@ final class SessaoDoMac {
     func alternar() {
         switch fase {
         case .gravando: parar()
-        case .preparando, .finalizando: break
+        case .preparando: if deLink { parar() }
+        case .finalizando: break
         case .parada, .erro: if Self.consentiu() { iniciar() }
         }
     }
@@ -64,7 +66,7 @@ final class SessaoDoMac {
         transcricao = Transcricao(inicio: inicio)
         transcricao?.link = link?.absoluteString
         (voz, memoria, locutores, numeros, ultimoGrupo) = (nil, nil, Locutores(limiar: Self.limiar), [:], nil)
-        Task {
+        preparo = Task {
             do {
                 if UserDefaults.standard.bool(forKey: Ajustes.separarLocutores) {
                     if ModeloDeVozes.shared.estado == .pronto {
@@ -116,6 +118,7 @@ final class SessaoDoMac {
                     aoTrecho: { self.entrevista.ouvirPortugues($1); self.enfileirar($1) },
                     aoTrechoIngles: { self.entrevista.ouvirIngles($1); self.soEmIngles($0, $1) },
                     memoria: memoria)
+                try Task.checkCancellation()  // cancelada durante o iniciar da captura: o catch desliga e apaga
                 fase = .gravando
                 mostrarNaIlha(chamada: false)
                 if link != nil {
@@ -133,6 +136,11 @@ final class SessaoDoMac {
             } catch {
                 await captura.cancelar()
                 apagarAudioDoLink()
+                if error is CancellationError {
+                    fase = .parada
+                    Ilha.remover()
+                    return registro.notice("download do link cancelado")
+                }
                 falhar(link == nil ? String(localized: "Não consegui ouvir o áudio do Mac: \(error.localizedDescription)")
                                    : error.localizedDescription)
             }
@@ -143,6 +151,12 @@ final class SessaoDoMac {
     private(set) var finalizacao: Task<Void, Never>?
 
     func parar() {
+        // Baixando um link: cancela o yt-dlp e apaga o que veio. O app, ao fechar, espera isso pelo `finalizacao`.
+        if fase == .preparando, deLink, let preparo {
+            preparo.cancel()
+            finalizacao = preparo
+            return
+        }
         guard fase == .gravando else { return }
         fase = .finalizando
         entrevista.terminar()

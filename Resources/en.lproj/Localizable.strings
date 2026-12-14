@@ -260,10 +260,14 @@
 "Transcrevendo o link" = "Transcribing the link";
 "Parar a transcrição do link (%@ trechos)" = "Stop Link Transcription (%@ segments)";
 "Não reconheci fala no áudio do link." = "I didn't recognize any speech in the link's audio.";
-"Não consegui baixar o áudio do link: %@" = "Couldn't download the link's audio: %@";
 "Para transcrever um link, instale o yt-dlp no Terminal: brew install yt-dlp" = "To transcribe a link, install yt-dlp in Terminal: brew install yt-dlp";
 "Transcrição pronta" = "Transcript ready";
 "Clique para abrir · %@ trechos em %@ min" = "Click to open · %@ segments in %@ min";
 "Claude" = "Claude";
 "Conversar sobre esta transcrição numa sessão nova do Claude Code (o pedido vem preenchido, você manda)" = "Talk about this transcript in a new Claude Code session (the request is prefilled; you send it)";
 "Instale o app do Claude para conversar sobre a transcrição." = "Install the Claude app to talk about the transcript.";
+"O site recusou o download. Atualize o yt-dlp no Terminal: brew upgrade yt-dlp" = "The site refused the download. Update yt-dlp in Terminal: brew upgrade yt-dlp";
+"O yt-dlp não reconhece esse link como um vídeo." = "yt-dlp doesn't recognize this link as a video.";
+"O vídeo está indisponível ou é privado." = "The video is unavailable or private.";
+"Não consegui baixar o áudio do link." = "Couldn't download the link's audio.";
+"Cancelar o link" = "Cancel Link";

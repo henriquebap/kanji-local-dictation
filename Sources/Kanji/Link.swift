@@ -52,6 +52,19 @@ enum Link {
         return min(1, baixado / total)
     }
 
+    /// A linha de erro do yt-dlp → uma mensagem fixa, sem o link. A ilha é lida por qualquer processo e o `falhar` da
+    /// sessão registra a mensagem como pública.
+    static func motivo(_ linha: String) -> String {
+        if linha.contains("HTTP Error 403") {
+            return String(localized: "O site recusou o download. Atualize o yt-dlp no Terminal: brew upgrade yt-dlp")
+        }
+        if linha.contains("Unsupported URL") { return String(localized: "O yt-dlp não reconhece esse link como um vídeo.") }
+        if ["Private video", "unavailable", "removed"].contains(where: { linha.localizedCaseInsensitiveContains($0) }) {
+            return String(localized: "O vídeo está indisponível ou é privado.")
+        }
+        return String(localized: "Não consegui baixar o áudio do link.")
+    }
+
     static func baixar(_ link: URL, aoProgresso: @escaping @Sendable (Double) -> Void) async throws -> Audio {
         guard let ytdlp else {
             throw Falha(errorDescription: String(localized: "Para transcrever um link, instale o yt-dlp no Terminal: brew install yt-dlp"))
@@ -76,33 +89,41 @@ enum Link {
         processo.standardError = erros
         let (fim, avisarFim) = AsyncStream.makeStream(of: Int32.self)
         processo.terminationHandler = { avisarFim.yield($0.terminationStatus); avisarFim.finish() }
-        do {
-            try processo.run()
-        } catch {
-            try? FileManager.default.removeItem(at: pasta)
-            throw error
-        }
-        // Lido enquanto baixa: o progresso vai para a ilha; o resto são as três linhas do --print.
-        var linhas: [String] = []
-        for try await linha in saida.fileHandleForReading.bytes.lines {
-            if linha.hasPrefix(marca) {
-                if let fracao = fracao(linha) { aoProgresso(fracao) }
-            } else {
-                linhas.append(linha)
+        // Cancelar (a pessoa parou, ou o app está fechando) encerra o yt-dlp: sem isso ele seguiria baixando órfão.
+        return try await withTaskCancellationHandler {
+            do {
+                try processo.run()
+                // Lido enquanto baixa: o progresso vai para a ilha; o resto são as três linhas do --print.
+                var linhas: [String] = []
+                for try await linha in saida.fileHandleForReading.bytes.lines {
+                    if linha.hasPrefix(marca) {
+                        if let fracao = fracao(linha) { aoProgresso(fracao) }
+                    } else {
+                        linhas.append(linha)
+                    }
+                }
+                try Task.checkCancellation()
+                var status: Int32 = -1
+                for await codigo in fim { status = codigo }
+                guard status == 0, linhas.count >= 3, FileManager.default.fileExists(atPath: linhas[2]) else {
+                    // A última linha do yt-dlp diz o motivo e costuma citar o link ou o id do vídeo ("Unsupported URL:
+                    // https://…", "[youtube] <id>: Private video"): só no log privado. Para a tela e a ilha, mensagem fixa.
+                    let linha = String(decoding: erros.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                        .split(separator: "\n").last.map(String.init) ?? "status \(status)"
+                    registro.error("yt-dlp falhou: \(linha, privacy: .private)")
+                    throw Falha(errorDescription: motivo(linha))
+                }
+                registro.notice("áudio do link baixado")
+                return Audio(arquivo: URL(filePath: linhas[2]), pasta: pasta, titulo: linhas[0] == "NA" ? nil : linhas[0],
+                             idioma: linhas[1] == "NA" ? nil : linhas[1])
+            } catch {
+                // O yt-dlp sai antes de a pasta sumir: apagada com ele ainda escrevendo, o .part reapareceria.
+                if processo.isRunning { processo.terminate(); processo.waitUntilExit() }
+                try? FileManager.default.removeItem(at: pasta)
+                throw Task.isCancelled ? CancellationError() : error
             }
+        } onCancel: {
+            processo.terminate()
         }
-        var status: Int32 = -1
-        for await codigo in fim { status = codigo }
-        guard status == 0, linhas.count >= 3, FileManager.default.fileExists(atPath: linhas[2]) else {
-            try? FileManager.default.removeItem(at: pasta)
-            // A última linha do yt-dlp diz o motivo ("Video unavailable", "Private video"). Pode citar o link: privado no log.
-            let motivo = String(decoding: erros.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                .split(separator: "\n").last.map(String.init) ?? "status \(status)"
-            registro.error("yt-dlp falhou: \(motivo, privacy: .private)")
-            throw Falha(errorDescription: String(localized: "Não consegui baixar o áudio do link: \(motivo)"))
-        }
-        registro.notice("áudio do link baixado")
-        return Audio(arquivo: URL(filePath: linhas[2]), pasta: pasta, titulo: linhas[0] == "NA" ? nil : linhas[0],
-                     idioma: linhas[1] == "NA" ? nil : linhas[1])
     }
 }

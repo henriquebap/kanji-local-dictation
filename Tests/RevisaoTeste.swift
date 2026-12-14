@@ -43,6 +43,9 @@ import Foundation
     conferir("nome com & e + inteiro no pedido",
              conversa.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first?.value }
                 .map { $0.contains("\"Harness & Loop + RAG?\"") ? "ok" : $0 } ?? "nil", "ok")
+    conferir("erro do yt-dlp sem o link", Link.motivo("ERROR: Unsupported URL: https://exemplo.com/v?id=1").contains("exemplo") ? "vazou" : "ok", "ok")
+    conferir("erro 403 pede atualizar o yt-dlp", Link.motivo("ERROR: unable to download video data: HTTP Error 403: Forbidden").contains("brew upgrade") ? "ok" : "não", "ok")
+    conferir("vídeo privado sem o id", Link.motivo("ERROR: [youtube] abc123XYZ: Private video. Sign in").contains("abc123XYZ") ? "vazou" : "ok", "ok")
     conferir("vídeo em pt-BR", Link.reconhecedor("pt-BR") ?? "nil", "pt_BR")
     conferir("vídeo em inglês", Link.reconhecedor("en-US") ?? "nil", "en_US")
     conferir("idioma sem reconhecedor fica com os Ajustes", Link.reconhecedor("ja") ?? "nil", "nil")

@@ -146,13 +146,14 @@ struct MenuView: View {
         .disabled(ditado.fase == .preparando || ditado.fase == .ajustando)
 
         Divider()
-        Button(sessao.fase == .gravando
+        Button(sessao.fase == .preparando && sessao.deLink ? String(localized: "Cancelar o link")
+               : sessao.fase == .gravando
                ? (sessao.deLink ? String(localized: "Parar a transcrição do link (\(String(sessao.trechos)) trechos)")
                                 : String(localized: "Parar a transcrição do Mac (\(String(sessao.trechos)) trechos)"))
                : String(localized: "Transcrever o áudio do Mac  (\(Acao.transcrever.atalho.descricao))")) {
             sessao.alternar()
         }
-        .disabled(sessao.fase == .preparando || sessao.fase == .finalizando)
+        .disabled((sessao.fase == .preparando && !sessao.deLink) || sessao.fase == .finalizando)
         Button("Transcrever um link…") { sessao.pedirLink() }
             .disabled(sessao.ativa)
         if case .erro(let mensagem) = sessao.fase { Text(mensagem) }
