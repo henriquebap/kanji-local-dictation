@@ -24,6 +24,7 @@ struct HistoricoView: View {
     @Bindable private var ui = FiltroHistorico.shared
 
     @Bindable private var arquivo = Transcricoes.shared
+    @Bindable private var renomeacao = Renomeacao.shared
 
     private var filtradas: [Entrada] {
         let tipo: Entrada.Tipo? = switch ui.secao {
@@ -78,6 +79,18 @@ struct HistoricoView: View {
             Button("Ajustes", systemImage: "gearshape") { Kanji.shared.janelas.mostrarAjustes() }
         }
         .onChange(of: ui.secao) { _, secao in if secao == .transcricoes { arquivo.carregar() } }
+        // Na janela, não na lista nem no detalhe: o pedido vem dos dois, e com a barra lateral recolhida a lista some.
+        .alert(String(localized: "Renomear a transcrição"),
+               isPresented: Binding(get: { renomeacao.transcricao != nil }, set: { if !$0 { renomeacao.transcricao = nil } })) {
+            TextField("Título", text: $renomeacao.titulo)
+            Button("Renomear") {
+                // O erro aparece no detalhe: se não salvou, abre a transcrição para a pessoa ver o motivo.
+                if let t = renomeacao.transcricao, !arquivo.intitular(t, renomeacao.titulo) { ui.transcricao = t.id }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Muda também nos arquivos .md e .json. Sem título, ela aparece pela data.")
+        }
         .onDeleteCommand {
             if ui.secao != .transcricoes, let id = ui.selecao { historico.remover([id]) }
         }
@@ -87,6 +100,8 @@ struct HistoricoView: View {
         List(transcricoes, selection: $ui.transcricao) { t in
             LinhaDaTranscricao(transcricao: t)
                 .contextMenu {
+                    Button("Renomear…") { renomeacao.pedirTitulo(t) }
+                        .disabled(arquivo.emAndamento(t))
                     Button("Mostrar no Finder") { arquivo.mostrarNoFinder(t) }
                     Button("Mover para o Lixo", role: .destructive) { arquivo.apagar(t) }
                         .disabled(arquivo.emAndamento(t) || arquivo.resumindo[t.id] != nil)
