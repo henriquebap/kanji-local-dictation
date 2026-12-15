@@ -25,7 +25,9 @@ struct Transcricao: Codable, Identifiable, Sendable {
     var id = UUID()
     let inicio: Date
     var fim: Date?
-    /// Quando veio de um link: o título que o site informa e o próprio link. Opcionais, então os arquivos antigos abrem.
+    /// O título: o que o site informa, quando veio de um link, ou o que a pessoa deu (`intitular`). O nome do campo
+    /// ficou do começo, para os arquivos salvos e o `kanji-mcp` já instalado continuarem lendo.
+    /// Ele e o link são opcionais, então os arquivos antigos abrem.
     var video: String?
     var link: String?
     private(set) var trechos: [Trecho] = []
@@ -63,7 +65,9 @@ struct Transcricao: Codable, Identifiable, Sendable {
 
     func markdown() -> String {
         let corpo = turnos().map { "**[\(Self.relogio($0.inicio))] \($0.quem):** \($0.texto)" }
-        return ([titulo] + (link.map { ["\($0) · \(data)"] } ?? []) + corpo).joined(separator: "\n\n") + "\n"
+        // Com um título dado, a data sai do "#": sem esta linha ela sumiria do arquivo.
+        let origem = [link, video == nil ? nil : data].compactMap { $0 }.joined(separator: " · ")
+        return ([titulo] + (origem.isEmpty ? [] : [origem]) + corpo).joined(separator: "\n\n") + "\n"
     }
 
     var titulo: String { "# " + (video ?? "Transcrição — \(data)") }
@@ -95,6 +99,12 @@ struct Transcricao: Codable, Identifiable, Sendable {
         guard !nome.isEmpty, nome == antigo || !locutores.contains(nome), nome != "Você" || antigo == "Você" else { return false }
         for i in trechos.indices where trechos[i].quem == antigo { trechos[i].locutor = nome }
         return true
+    }
+
+    /// Dá um título à transcrição; vazio, ela volta a se chamar pela data.
+    mutating func intitular(_ novo: String) {
+        let nome = String(novo.filter { !$0.isNewline }.trimmingCharacters(in: .whitespaces).prefix(200))
+        video = nome.isEmpty ? nil : nome
     }
 
     // MARK: - Arquivos

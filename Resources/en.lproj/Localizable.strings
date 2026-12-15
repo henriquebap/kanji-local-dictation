@@ -207,6 +207,11 @@
 "Renomear" = "Rename";
 "Renomear %@" = "Rename %@";
 "Nome" = "Name";
+"Renomear…" = "Rename…";
+"Título…" = "Title…";
+"Título" = "Title";
+"Renomear a transcrição" = "Rename the transcript";
+"Muda também nos arquivos .md e .json. Sem título, ela aparece pela data." = "Also changes it in the .md and .json files. Without a title, it shows up by its date.";
 "Muda em todos os trechos e nos arquivos .md e .json." = "Changes it in every segment and in the .md and .json files.";
 "Esse nome está vazio ou já é de outra voz." = "That name is empty or already belongs to another voice.";
 "Não consegui salvar: %@" = "Couldn't save: %@";

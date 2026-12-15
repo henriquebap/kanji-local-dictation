@@ -1,24 +1,34 @@
 import SwiftUI
 
-/// Linha da lista: quando, quanto tempo e quem falou.
+/// Linha da lista: o título (sem um, a data e o começo da fala), quanto tempo e quem falou.
 struct LinhaDaTranscricao: View {
     let transcricao: Transcricao
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(transcricao.inicio.formatted(date: .abbreviated, time: .shortened))
-            Text(transcricao.video ?? transcricao.turnos().first?.texto ?? "")
-                .lineLimit(2)
-                .foregroundStyle(.secondary)
+            if let titulo = transcricao.video {
+                Text(titulo).lineLimit(2)
+            } else {
+                Text(Self.quando(transcricao))
+                Text(transcricao.turnos().first?.texto ?? "")
+                    .lineLimit(2)
+                    .foregroundStyle(.secondary)
+            }
             HStack(spacing: 4) {
                 Image(systemName: "record.circle")
-                Text(Self.duracao(transcricao.duracao))
-                Text("· \(transcricao.locutores.joined(separator: ", "))")
+                Text(verbatim: Self.detalhes(transcricao)).lineLimit(1)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
+    }
+
+    static func quando(_ t: Transcricao) -> String { t.inicio.formatted(date: .abbreviated, time: .shortened) }
+
+    /// A data só entra quando não é ela o título.
+    static func detalhes(_ t: Transcricao) -> String {
+        ((t.video == nil ? [] : [quando(t)]) + [duracao(t.duracao), t.locutores.joined(separator: ", ")]).joined(separator: " · ")
     }
 
     static func duracao(_ segundos: Double) -> String {
@@ -32,6 +42,11 @@ final class Renomeacao {
     static let shared = Renomeacao()
     var antigo: String?
     var novo = ""
+    /// A transcrição que está ganhando outro título, e o texto do campo.
+    var transcricao: Transcricao?
+    var titulo = ""
+
+    func pedirTitulo(_ t: Transcricao) { (transcricao, titulo) = (t, t.video ?? "") }
 }
 
 /// Uma sessão inteira: resumo (quando houver) e os turnos com a hora e quem falou.
@@ -50,7 +65,7 @@ struct DetalheDaTranscricao: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(transcricao.video ?? transcricao.data).font(.title2.weight(.semibold))
-                    Text("\(LinhaDaTranscricao.duracao(transcricao.duracao)) · \(transcricao.locutores.joined(separator: ", "))")
+                    Text(verbatim: LinhaDaTranscricao.detalhes(transcricao))
                         .foregroundStyle(.secondary)
                     if andamento { Label("Gravando: renomear e apagar ficam para depois de parar", systemImage: "record.circle") }
                 }
@@ -141,6 +156,8 @@ struct DetalheDaTranscricao: View {
                 .labelStyle(.iconOnly)
                 .help("Copiar")
             Menu("Renomear", systemImage: "person.text.rectangle") {
+                Button("Título…") { renomeacao.pedirTitulo(transcricao) }
+                Divider()
                 ForEach(transcricao.locutores, id: \.self) { quem in
                     Button(quem) { (renomeacao.antigo, renomeacao.novo) = (quem, quem) }
                 }

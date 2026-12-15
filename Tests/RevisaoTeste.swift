@@ -151,6 +151,14 @@ import Foundation
     let esticada = [w("Então", 0, 0.4), w(" entrega", 0.4, 1.0), w(" sip", 1.0, 3.2), w(" it on Friday", 3.2, 4.4)]
     conferir("palavra esticada sai e corta o trecho",
              Fusao.semEsticadas(esticada).map { $0.map(\.texto).joined() }.joined(separator: " |"), "Então entrega | it on Friday")
+    var intitulada = reuniao
+    intitulada.intitular("  Daily do time\n")
+    conferir("título dado vai para o topo e a data fica no arquivo",
+             "\(intitulada.markdown().hasPrefix("# Daily do time\n\n\(reuniao.data)\n\n"))", "true")
+    intitulada.intitular("  ")
+    conferir("título vazio volta para a data", intitulada.markdown(), reuniao.markdown())
+    intitulada.link = "https://exemplo.com/v"
+    conferir("link sem título não repete a data", "\(intitulada.markdown().components(separatedBy: reuniao.data).count - 1)", "1")
     conferir("nome vazio é recusado", "\(renomeada.renomear("Lando", para: "   "))", "false")
     conferir("renomeado sobrevive ao JSON", try! {
         let dados = try JSONEncoder().encode(renomeada)

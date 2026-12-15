@@ -61,12 +61,23 @@ final class Transcricoes {
 
     /// false se o nome não serve (vazio, ou já é de outra voz) ou se não deu para salvar.
     func renomear(_ t: Transcricao, _ antigo: String, para novo: String) -> Bool {
-        guard !emAndamento(t), let i = itens.firstIndex(where: { $0.id == t.id }), let base = bases[t.id] else { return false }
-        var copia = itens[i]
-        guard copia.renomear(antigo, para: novo) else {
+        regravar(t) { copia in
+            if copia.renomear(antigo, para: novo) { return true }
             erros[t.id] = String(localized: "Esse nome está vazio ou já é de outra voz.")
             return false
         }
+    }
+
+    /// false se não deu para salvar; o motivo fica em `erros`.
+    func intitular(_ t: Transcricao, _ titulo: String) -> Bool {
+        regravar(t) { $0.intitular(titulo); return true }
+    }
+
+    /// Muda uma cópia e só troca a da lista depois de salvar. `mudar` devolve false para desistir.
+    private func regravar(_ t: Transcricao, _ mudar: (inout Transcricao) -> Bool) -> Bool {
+        guard !emAndamento(t), let i = itens.firstIndex(where: { $0.id == t.id }), let base = bases[t.id] else { return false }
+        var copia = itens[i]
+        guard mudar(&copia) else { return false }
         do {
             try copia.gravar(base: base)
             itens[i] = copia
